@@ -130,6 +130,11 @@ var scrapers = map[collector.Scraper]bool{
 	collector.ScrapeHeartbeat{}:                           false,
 	collector.ScrapeSlaveHosts{}:                          false,
 	collector.ScrapeReplicaHost{}:                         false,
+	collector.ScrapeMariaDBGTID{}:                         false, // by Percona
+	collector.ScrapeMariaDBThreadPool{}:                   false, // by Percona
+	collector.ScrapeMariaDBWsrepMembers{}:                 false, // by Percona
+	collector.ScrapeMariaDBUsers{}:                        false, // by Percona
+	collector.ScrapeMariaDBMetadataLocks{}:                false, // by Percona
 	collector.ScrapeCustomQuery{Resolution: collector.HR}: false, // by Percona
 	collector.ScrapeCustomQuery{Resolution: collector.MR}: false, // by Percona
 	collector.ScrapeCustomQuery{Resolution: collector.LR}: false, // by Percona
