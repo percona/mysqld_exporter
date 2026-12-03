@@ -56,7 +56,6 @@ func TestMariaDBScrapersSkipMySQL(t *testing.T) {
 	for _, s := range []Scraper{
 		ScrapeMariaDBGTID{},
 		ScrapeMariaDBThreadPool{},
-		ScrapeMariaDBWsrepMembers{},
 		ScrapeMariaDBUsers{},
 		ScrapeMariaDBMetadataLocks{},
 	} {
@@ -97,7 +96,6 @@ func TestMariaDBScrapersSkipOldMariaDB(t *testing.T) {
 		version string
 	}{
 		{ScrapeMariaDBThreadPool{}, "10.4.34"},
-		{ScrapeMariaDBWsrepMembers{}, "10.3.39"},
 		{ScrapeMariaDBUsers{}, "11.4.5"},
 	} {
 		t.Run(tc.scraper.Name(), func(t *testing.T) {
@@ -196,43 +194,6 @@ func TestScrapeMariaDBThreadPoolNotInUse(t *testing.T) {
 
 	if got := scrapeMariaDB(t, ScrapeMariaDBThreadPool{}, inst); len(got) != 0 {
 		t.Errorf("expected no metrics without the thread pool, got %v", got)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("there were unfulfilled exceptions: %s", err)
-	}
-}
-
-func TestScrapeMariaDBWsrepMembers(t *testing.T) {
-	inst, mock := newMariaDBTestInstance(t, FlavorMariaDB, "11.4.0")
-	mock.ExpectQuery(sanitizeQuery(mariadbWsrepOnQuery)).WillReturnRows(
-		sqlmock.NewRows([]string{"@@wsrep_on"}).AddRow(1))
-	mock.ExpectQuery(sanitizeQuery(mariadbWsrepMembersQuery)).WillReturnRows(
-		sqlmock.NewRows([]string{"node_uuid", "cluster_uuid", "node_name", "node_incoming_address"}).
-			AddRow("u1", "c1", "db-01", "10.0.0.1:3306").
-			AddRow("u2", "c1", "db-02", "10.0.0.2:3306"))
-	mock.ExpectQuery(sanitizeQuery(mariadbWsrepLocalStateQuery)).WillReturnRows(
-		sqlmock.NewRows([]string{"Variable_name", "Value"}).AddRow("wsrep_local_state_comment", "Synced"))
-
-	got := scrapeMariaDB(t, ScrapeMariaDBWsrepMembers{}, inst)
-	convey.Convey("Metrics comparison", t, func() {
-		convey.So(got, convey.ShouldResemble, []MetricResult{
-			{labels: labelMap{"node_uuid": "u1", "cluster_uuid": "c1", "node_name": "db-01", "node_incoming_address": "10.0.0.1:3306"}, value: 1, metricType: dto.MetricType_GAUGE},
-			{labels: labelMap{"node_uuid": "u2", "cluster_uuid": "c1", "node_name": "db-02", "node_incoming_address": "10.0.0.2:3306"}, value: 1, metricType: dto.MetricType_GAUGE},
-			{labels: labelMap{"state": "Synced"}, value: 1, metricType: dto.MetricType_GAUGE},
-		})
-	})
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("there were unfulfilled exceptions: %s", err)
-	}
-}
-
-func TestScrapeMariaDBWsrepMembersOff(t *testing.T) {
-	inst, mock := newMariaDBTestInstance(t, FlavorMariaDB, "11.4.0")
-	mock.ExpectQuery(sanitizeQuery(mariadbWsrepOnQuery)).WillReturnRows(
-		sqlmock.NewRows([]string{"@@wsrep_on"}).AddRow(0))
-
-	if got := scrapeMariaDB(t, ScrapeMariaDBWsrepMembers{}, inst); len(got) != 0 {
-		t.Errorf("expected no metrics with wsrep off, got %v", got)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("there were unfulfilled exceptions: %s", err)

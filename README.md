@@ -92,6 +92,7 @@ collect.auto_increment.columns                               | 5.1           | C
 collect.binlog_size                                          | 5.1           | Collect the current size of all registered binlog files
 collect.engine_innodb_status                                 | 5.1           | Collect from SHOW ENGINE INNODB STATUS.
 collect.engine_tokudb_status                                 | 5.6           | Collect from SHOW ENGINE TOKUDB STATUS.
+collect.galera.members                                       | 5.6           | Collect Galera cluster members from mysql.wsrep_cluster_members (Galera 4) and the node's wsrep_local_state_comment. Runs on any server with a Galera provider loaded: MariaDB, Percona XtraDB Cluster, Galera Cluster for MySQL.
 collect.global_status                                        | 5.1           | Collect from SHOW GLOBAL STATUS (Enabled by default)
 collect.global_variables                                     | 5.1           | Collect from SHOW GLOBAL VARIABLES (Enabled by default)
 collect.plugins                                              | 5.1           | Collect from SHOW PLUGINS
@@ -117,7 +118,6 @@ collect.mariadb.gtid                                         | MariaDB 10.0  | C
 collect.mariadb.metadata_locks                               | MariaDB 10.0  | Collect metadata lock counts and ages, including BACKUP STAGE locks, from information_schema.METADATA_LOCK_INFO. Needs the metadata_lock_info plugin. MariaDB only.
 collect.mariadb.thread_pool                                  | MariaDB 10.5  | Collect thread pool groups, queues, stats and waits from information_schema.THREAD_POOL_*, when thread_handling=pool-of-threads. MariaDB only.
 collect.mariadb.users                                        | MariaDB 11.5  | Collect failed logins and password expiry per account from information_schema.USERS. MariaDB only.
-collect.mariadb.wsrep_members                                | MariaDB 10.4  | Collect Galera cluster members from mysql.wsrep_cluster_members and the node's wsrep_local_state_comment, when wsrep_on=ON. MariaDB only.
 collect.mysql.user                                           | 5.5             | Collect data from mysql.user table
 collect.perf_schema.eventsstatements                         | 5.6           | Collect metrics from performance_schema.events_statements_summary_by_digest.
 collect.perf_schema.eventsstatements.digest_text_limit       | 5.6           | Maximum length of the normalized statement text. (default: 120)
