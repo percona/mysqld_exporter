@@ -101,13 +101,18 @@ func (ScrapeMariaDBUsers) Scrape(ctx context.Context, instance *instance, ch cha
 }
 
 // splitMariaDBAccount splits an account name in the 'user'@'host' form used by
-// information_schema.USERS.
+// information_schema.USERS. MariaDB does not escape quotes inside the name
+// (user "'x" on host "%" shows as two quotes, x, then '@'%'), so only the
+// enclosing quotes are removed and the split is on the last '@'.
 func splitMariaDBAccount(account string) (user, host string) {
-	i := strings.LastIndex(account, "@")
-	if i < 0 {
-		return strings.Trim(account, "'"), ""
+	if len(account) >= 2 && account[0] == '\'' && account[len(account)-1] == '\'' {
+		inner := account[1 : len(account)-1]
+		if i := strings.LastIndex(inner, "'@'"); i >= 0 {
+			return inner[:i], inner[i+len("'@'"):]
+		}
+		return inner, ""
 	}
-	return strings.Trim(account[:i], "'"), strings.Trim(account[i+1:], "'")
+	return account, ""
 }
 
 // check interface

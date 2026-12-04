@@ -14,10 +14,14 @@
 package collector
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/common/promslog"
 	"github.com/smartystreets/goconvey/convey"
 )
 
@@ -35,21 +39,21 @@ func TestScrapeGaleraMembers(t *testing.T) {
 		t.Run(tc.flavor, func(t *testing.T) {
 			inst, mock := newMariaDBTestInstance(t, tc.flavor, tc.version)
 			expectGaleraProvider(mock)
+			mock.ExpectQuery(sanitizeQuery(galeraLocalStateQuery)).WillReturnRows(
+				sqlmock.NewRows([]string{"Variable_name", "Value"}).AddRow("wsrep_local_state_comment", "Synced"))
 			mock.ExpectQuery(sanitizeQuery(galeraMembersTableQuery)).WillReturnRows(
 				sqlmock.NewRows([]string{"COUNT(*)"}).AddRow(1))
 			mock.ExpectQuery(sanitizeQuery(galeraMembersQuery)).WillReturnRows(
 				sqlmock.NewRows([]string{"node_uuid", "cluster_uuid", "node_name", "node_incoming_address"}).
 					AddRow("u1", "c1", "db-01", "10.0.0.1:3306").
 					AddRow("u2", "c1", "db-02", "10.0.0.2:3306"))
-			mock.ExpectQuery(sanitizeQuery(galeraLocalStateQuery)).WillReturnRows(
-				sqlmock.NewRows([]string{"Variable_name", "Value"}).AddRow("wsrep_local_state_comment", "Synced"))
 
 			got := scrapeMariaDB(t, ScrapeGaleraMembers{}, inst)
 			convey.Convey("Metrics comparison", t, func() {
 				convey.So(got, convey.ShouldResemble, []MetricResult{
+					{labels: labelMap{"state": "Synced"}, value: 1, metricType: dto.MetricType_GAUGE},
 					{labels: labelMap{"node_uuid": "u1", "cluster_uuid": "c1", "node_name": "db-01", "node_incoming_address": "10.0.0.1:3306"}, value: 1, metricType: dto.MetricType_GAUGE},
 					{labels: labelMap{"node_uuid": "u2", "cluster_uuid": "c1", "node_name": "db-02", "node_incoming_address": "10.0.0.2:3306"}, value: 1, metricType: dto.MetricType_GAUGE},
-					{labels: labelMap{"state": "Synced"}, value: 1, metricType: dto.MetricType_GAUGE},
 				})
 			})
 			if err := mock.ExpectationsWereMet(); err != nil {
@@ -62,16 +66,47 @@ func TestScrapeGaleraMembers(t *testing.T) {
 func TestScrapeGaleraMembersGalera3(t *testing.T) {
 	inst, mock := newMariaDBTestInstance(t, FlavorMySQL, "5.7.44")
 	expectGaleraProvider(mock)
-	mock.ExpectQuery(sanitizeQuery(galeraMembersTableQuery)).WillReturnRows(
-		sqlmock.NewRows([]string{"COUNT(*)"}).AddRow(0))
 	mock.ExpectQuery(sanitizeQuery(galeraLocalStateQuery)).WillReturnRows(
 		sqlmock.NewRows([]string{"Variable_name", "Value"}).AddRow("wsrep_local_state_comment", "Donor/Desynced"))
+	mock.ExpectQuery(sanitizeQuery(galeraMembersTableQuery)).WillReturnRows(
+		sqlmock.NewRows([]string{"COUNT(*)"}).AddRow(0))
 
 	got := scrapeMariaDB(t, ScrapeGaleraMembers{}, inst)
 	convey.Convey("Only the local state", t, func() {
 		convey.So(got, convey.ShouldResemble, []MetricResult{
 			{labels: labelMap{"state": "Donor/Desynced"}, value: 1, metricType: dto.MetricType_GAUGE},
 		})
+	})
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("there were unfulfilled exceptions: %s", err)
+	}
+}
+
+// A failing member query must not cost the local state sample.
+func TestScrapeGaleraMembersQueryError(t *testing.T) {
+	inst, mock := newMariaDBTestInstance(t, FlavorMySQL, "8.0.42")
+	expectGaleraProvider(mock)
+	mock.ExpectQuery(sanitizeQuery(galeraLocalStateQuery)).WillReturnRows(
+		sqlmock.NewRows([]string{"Variable_name", "Value"}).AddRow("wsrep_local_state_comment", "Synced"))
+	mock.ExpectQuery(sanitizeQuery(galeraMembersTableQuery)).WillReturnRows(
+		sqlmock.NewRows([]string{"COUNT(*)"}).AddRow(1))
+	mock.ExpectQuery(sanitizeQuery(galeraMembersQuery)).WillReturnError(errors.New("SELECT command denied"))
+
+	ch := make(chan prometheus.Metric)
+	var scrapeErr error
+	go func() {
+		scrapeErr = ScrapeGaleraMembers{}.Scrape(context.Background(), inst, ch, promslog.NewNopLogger())
+		close(ch)
+	}()
+	var got []MetricResult
+	for m := range ch {
+		got = append(got, readMetric(m))
+	}
+	convey.Convey("Local state kept, error returned", t, func() {
+		convey.So(got, convey.ShouldResemble, []MetricResult{
+			{labels: labelMap{"state": "Synced"}, value: 1, metricType: dto.MetricType_GAUGE},
+		})
+		convey.So(scrapeErr, convey.ShouldNotBeNil)
 	})
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("there were unfulfilled exceptions: %s", err)

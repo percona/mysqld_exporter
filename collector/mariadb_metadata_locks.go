@@ -17,6 +17,7 @@ package collector
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 
 	"github.com/blang/semver/v4"
@@ -33,8 +34,22 @@ const (
 		 WHERE PLUGIN_NAME = 'METADATA_LOCK_INFO' AND PLUGIN_STATUS = 'ACTIVE'
 		`
 
+	// LOCK_TIME_MS was added in MariaDB 10.11.9; 10.6 and older 10.11 lack it.
+	mariadbMetadataLockTimeColumnQuery = `
+		SELECT COUNT(*) FROM information_schema.COLUMNS
+		 WHERE TABLE_SCHEMA = 'information_schema' AND TABLE_NAME = 'METADATA_LOCK_INFO'
+		   AND COLUMN_NAME = 'LOCK_TIME_MS'
+		`
+
+	// LOCK_TIME_MS is NULL for locks taken before the plugin was loaded.
 	mariadbMetadataLocksQuery = `
 		SELECT LOCK_MODE, LOCK_TYPE, COUNT(*), MAX(LOCK_TIME_MS)
+		  FROM information_schema.METADATA_LOCK_INFO
+		 GROUP BY LOCK_MODE, LOCK_TYPE
+		`
+
+	mariadbMetadataLocksNoTimeQuery = `
+		SELECT LOCK_MODE, LOCK_TYPE, COUNT(*), NULL
 		  FROM information_schema.METADATA_LOCK_INFO
 		 GROUP BY LOCK_MODE, LOCK_TYPE
 		`
@@ -48,7 +63,7 @@ var (
 	)
 	mariadbMetadataLockOldestDesc = prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, mariadb, "metadata_lock_oldest_seconds"),
-		"Time the oldest metadata lock of this mode and type has been held.",
+		"Time the oldest metadata lock of this mode and type has been held. Needs MariaDB 10.11.9+; absent for locks taken before the plugin was loaded.",
 		[]string{"lock_mode", "lock_type"}, nil,
 	)
 )
@@ -87,7 +102,16 @@ func (ScrapeMariaDBMetadataLocks) Scrape(ctx context.Context, instance *instance
 		return nil
 	}
 
-	rows, err := db.QueryContext(ctx, mariadbMetadataLocksQuery)
+	var timeColumn int
+	if err := db.QueryRowContext(ctx, mariadbMetadataLockTimeColumnQuery).Scan(&timeColumn); err != nil {
+		return err
+	}
+	query := mariadbMetadataLocksQuery
+	if timeColumn == 0 {
+		query = mariadbMetadataLocksNoTimeQuery
+	}
+
+	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
 		return err
 	}
@@ -95,13 +119,16 @@ func (ScrapeMariaDBMetadataLocks) Scrape(ctx context.Context, instance *instance
 	for rows.Next() {
 		var (
 			lockMode, lockType string
-			count, oldestMs    float64
+			count              float64
+			oldestMs           sql.NullFloat64
 		)
 		if err := rows.Scan(&lockMode, &lockType, &count, &oldestMs); err != nil {
 			return err
 		}
 		ch <- prometheus.MustNewConstMetric(mariadbMetadataLocksDesc, prometheus.GaugeValue, count, lockMode, lockType)
-		ch <- prometheus.MustNewConstMetric(mariadbMetadataLockOldestDesc, prometheus.GaugeValue, oldestMs/1000, lockMode, lockType)
+		if oldestMs.Valid {
+			ch <- prometheus.MustNewConstMetric(mariadbMetadataLockOldestDesc, prometheus.GaugeValue, oldestMs.Float64/1000, lockMode, lockType)
+		}
 	}
 	return rows.Err()
 }

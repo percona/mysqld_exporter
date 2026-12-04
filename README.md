@@ -115,7 +115,7 @@ collect.info_schema.tablestats                               | 5.1           | I
 collect.info_schema.schemastats                              | 5.1           | If running with userstat=1, set to true to collect schema statistics
 collect.info_schema.userstats                                | 5.1           | If running with userstat=1, set to true to collect user statistics.
 collect.mariadb.gtid                                         | MariaDB 10.0  | Collect @@gtid_binlog_pos, @@gtid_current_pos and @@gtid_slave_pos per replication domain. MariaDB only.
-collect.mariadb.metadata_locks                               | MariaDB 10.0  | Collect metadata lock counts and ages, including BACKUP STAGE locks, from information_schema.METADATA_LOCK_INFO. Needs the metadata_lock_info plugin. MariaDB only.
+collect.mariadb.metadata_locks                               | MariaDB 10.0  | Collect metadata lock counts, including BACKUP STAGE locks, from information_schema.METADATA_LOCK_INFO, and the age of the oldest lock on MariaDB 10.11.9+. Needs the metadata_lock_info plugin. MariaDB only.
 collect.mariadb.thread_pool                                  | MariaDB 10.5  | Collect thread pool groups, queues, stats and waits from information_schema.THREAD_POOL_*, when thread_handling=pool-of-threads. MariaDB only.
 collect.mariadb.users                                        | MariaDB 11.5  | Collect failed logins and password expiry per account from information_schema.USERS. MariaDB only.
 collect.mysql.user                                           | 5.5             | Collect data from mysql.user table

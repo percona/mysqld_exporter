@@ -94,26 +94,27 @@ func (ScrapeGaleraMembers) Scrape(ctx context.Context, instance *instance, ch ch
 		return nil
 	}
 
+	// Local state first: it is available on Galera 3 and does not depend on the
+	// member table queries below succeeding.
+	var state string
+	err = db.QueryRowContext(ctx, galeraLocalStateQuery).Scan(&name, &state)
+	switch {
+	case err == sql.ErrNoRows:
+	case err != nil:
+		return err
+	default:
+		ch <- prometheus.MustNewConstMetric(galeraLocalStateInfoDesc, prometheus.GaugeValue, 1, state)
+	}
+
 	var tables int
 	if err := db.QueryRowContext(ctx, galeraMembersTableQuery).Scan(&tables); err != nil {
 		return err
 	}
 	if tables == 0 {
 		logger.Debug("mysql.wsrep_cluster_members not available (Galera 3)")
-	} else if err := scrapeGaleraMemberRows(ctx, db, ch); err != nil {
-		return err
-	}
-
-	var state string
-	err = db.QueryRowContext(ctx, galeraLocalStateQuery).Scan(&name, &state)
-	if err == sql.ErrNoRows {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	ch <- prometheus.MustNewConstMetric(galeraLocalStateInfoDesc, prometheus.GaugeValue, 1, state)
-	return nil
+	return scrapeGaleraMemberRows(ctx, db, ch)
 }
 
 func scrapeGaleraMemberRows(ctx context.Context, db *sql.DB, ch chan<- prometheus.Metric) error {

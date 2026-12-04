@@ -228,6 +228,11 @@ func TestSplitMariaDBAccount(t *testing.T) {
 			"'root'@'localhost'": {"root", "localhost"},
 			"'a@b'@'%'":          {"a@b", "%"},
 			"'role'":             {"role", ""},
+			// Quotes inside the name are not escaped by MariaDB.
+			"''lead'@'%'":         {"'lead", "%"},
+			"'lead'@'%'":          {"lead", "%"},
+			"'trail''@'h'x'":      {"trail'", "h'x"},
+			"'back\\\\slash'@'%'": {"back\\\\slash", "%"},
 		} {
 			user, host := splitMariaDBAccount(account)
 			convey.So([2]string{user, host}, convey.ShouldResemble, want)
@@ -239,10 +244,14 @@ func TestScrapeMariaDBMetadataLocks(t *testing.T) {
 	inst, mock := newMariaDBTestInstance(t, FlavorMariaDB, "10.11.0")
 	mock.ExpectQuery(sanitizeQuery(mariadbMetadataLockPluginQuery)).WillReturnRows(
 		sqlmock.NewRows([]string{"COUNT(*)"}).AddRow(1))
+	mock.ExpectQuery(sanitizeQuery(mariadbMetadataLockTimeColumnQuery)).WillReturnRows(
+		sqlmock.NewRows([]string{"COUNT(*)"}).AddRow(1))
 	mock.ExpectQuery(sanitizeQuery(mariadbMetadataLocksQuery)).WillReturnRows(
 		sqlmock.NewRows([]string{"LOCK_MODE", "LOCK_TYPE", "COUNT(*)", "MAX(LOCK_TIME_MS)"}).
 			AddRow("MDL_BACKUP_DDL", "Backup lock", 1, 125000).
-			AddRow("MDL_SHARED_WRITE", "Table metadata lock", 4, 300))
+			AddRow("MDL_SHARED_WRITE", "Table metadata lock", 4, 300).
+			// Locks taken before the plugin was loaded have no LOCK_TIME_MS.
+			AddRow("MDL_SHARED_READ", "Table metadata lock", 2, nil))
 
 	got := scrapeMariaDB(t, ScrapeMariaDBMetadataLocks{}, inst)
 	backup := labelMap{"lock_mode": "MDL_BACKUP_DDL", "lock_type": "Backup lock"}
@@ -253,6 +262,29 @@ func TestScrapeMariaDBMetadataLocks(t *testing.T) {
 			{labels: backup, value: 125, metricType: dto.MetricType_GAUGE},
 			{labels: write, value: 4, metricType: dto.MetricType_GAUGE},
 			{labels: write, value: 0.3, metricType: dto.MetricType_GAUGE},
+			{labels: labelMap{"lock_mode": "MDL_SHARED_READ", "lock_type": "Table metadata lock"}, value: 2, metricType: dto.MetricType_GAUGE},
+		})
+	})
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("there were unfulfilled exceptions: %s", err)
+	}
+}
+
+// MariaDB 10.6 and 10.11 before 10.11.9 have METADATA_LOCK_INFO without LOCK_TIME_MS.
+func TestScrapeMariaDBMetadataLocksNoLockTime(t *testing.T) {
+	inst, mock := newMariaDBTestInstance(t, FlavorMariaDB, "10.6.28")
+	mock.ExpectQuery(sanitizeQuery(mariadbMetadataLockPluginQuery)).WillReturnRows(
+		sqlmock.NewRows([]string{"COUNT(*)"}).AddRow(1))
+	mock.ExpectQuery(sanitizeQuery(mariadbMetadataLockTimeColumnQuery)).WillReturnRows(
+		sqlmock.NewRows([]string{"COUNT(*)"}).AddRow(0))
+	mock.ExpectQuery(sanitizeQuery(mariadbMetadataLocksNoTimeQuery)).WillReturnRows(
+		sqlmock.NewRows([]string{"LOCK_MODE", "LOCK_TYPE", "COUNT(*)", "NULL"}).
+			AddRow("MDL_BACKUP_DDL", "Backup lock", 1, nil))
+
+	got := scrapeMariaDB(t, ScrapeMariaDBMetadataLocks{}, inst)
+	convey.Convey("Counts only", t, func() {
+		convey.So(got, convey.ShouldResemble, []MetricResult{
+			{labels: labelMap{"lock_mode": "MDL_BACKUP_DDL", "lock_type": "Backup lock"}, value: 1, metricType: dto.MetricType_GAUGE},
 		})
 	})
 	if err := mock.ExpectationsWereMet(); err != nil {
