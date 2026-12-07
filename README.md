@@ -381,11 +381,13 @@ This can be useful for having different Prometheus servers collect specific metr
 ## Using as a Go library
 
 Create a runtime for a MySQL target, register its collectors with a caller-owned
-Prometheus registry, and shut down the runtime when it is no longer needed:
+Prometheus registry, and shut down the runtime when it is no longer needed. Every
+collector is disabled by default, so enable the ones you need in `cfg.Collectors`:
 
 ```go
 cfg := config.NewConfigWithDefaults()
 cfg.DataSourceName = "exporter@tcp(localhost:3306)/"
+cfg.Collectors["global_status"] = true
 
 runtime, err := collector.NewRuntime(cfg, slog.Default())
 if err != nil {
