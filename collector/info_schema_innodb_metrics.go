@@ -360,6 +360,9 @@ func (ScrapeInnodbMetrics) Scrape(ctx context.Context, instance *instance, ch ch
 			)
 		}
 	}
+	if err := innodbMetricsRows.Err(); err != nil {
+		return err
+	}
 	return nil
 }
 

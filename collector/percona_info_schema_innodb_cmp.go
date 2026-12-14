@@ -135,6 +135,9 @@ func (PScrapeInnodbCmp) Scrape(ctx context.Context, instance *instance, ch chan<
 			}
 		}
 	}
+	if err := informationSchemaInnodbCmpRows.Err(); err != nil {
+		return err
+	}
 
 	return nil
 }
