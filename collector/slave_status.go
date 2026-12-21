@@ -50,6 +50,10 @@ func slaveStatusQuery(instance *instance) string {
 	switch {
 	case instance.flavor == FlavorMariaDB:
 		// Only the ALL form returns every named connection of a multi-source replica.
+		// The flavor comes from @@version, so a MariaDB server whose version string has been
+		// overridden to drop "MariaDB" is treated as MySQL. It then gets SHOW SLAVE STATUS,
+		// which succeeds but returns only the default connection. This is a known edge case;
+		// the exporter should connect to the server directly, not through a proxy such as ProxySQL.
 		return "SHOW ALL SLAVES STATUS"
 	case instance.flavor == FlavorMySQL && instance.version.GTE(replicaStatusMinVersion):
 		return "SHOW REPLICA STATUS"
@@ -112,7 +116,8 @@ func columnValue(scanArgs []interface{}, slaveCols []string, colName string) str
 	return string(*scanArgs[columnIndex].(*sql.RawBytes))
 }
 
-// ScrapeSlaveStatus collects from `SHOW SLAVE STATUS`.
+// ScrapeSlaveStatus collects from `SHOW REPLICA STATUS`, `SHOW SLAVE STATUS` or
+// `SHOW ALL SLAVES STATUS`, whichever matches the server flavor and version.
 type ScrapeSlaveStatus struct{}
 
 // Name of the Scraper. Should be unique.
@@ -122,7 +127,7 @@ func (ScrapeSlaveStatus) Name() string {
 
 // Help describes the role of the Scraper.
 func (ScrapeSlaveStatus) Help() string {
-	return "Collect from SHOW SLAVE STATUS"
+	return "Collect from SHOW REPLICA STATUS, SHOW SLAVE STATUS or SHOW ALL SLAVES STATUS, depending on the server"
 }
 
 // Version of MySQL from which scraper is available.
