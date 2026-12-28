@@ -18,12 +18,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"runtime/pprof"
 	"testing"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/common/promslog"
 	"github.com/stretchr/testify/assert"
@@ -214,6 +216,41 @@ func TestCollectorFailuresLogLevel(t *testing.T) {
 			assert.Zero(t, success)
 			assert.Contains(t, logs.String(), tt.want)
 			assert.Contains(t, logs.String(), "scrape failed")
+		})
+	}
+}
+
+func TestLogScraperErrorLevel(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		asError bool
+		err     error
+		want    string
+	}{
+		{name: "other error, debug by default", err: errors.New("scrape failed"), want: "level=DEBUG"},
+		{name: "unknown database stays debug", err: &mysql.MySQLError{Number: 1049, Message: "Unknown database 'heartbeat'"}, want: "level=DEBUG"},
+		{name: "unknown storage engine stays debug", err: &mysql.MySQLError{Number: 1286, Message: "Unknown storage engine 'TOKUDB'"}, want: "level=DEBUG"},
+		{name: "missing REPLICATION CLIENT is an error", err: &mysql.MySQLError{Number: 1227, Message: "Access denied"}, want: "level=ERROR"},
+		{name: "missing SELECT is an error", err: &mysql.MySQLError{Number: 1142, Message: "SELECT command denied"}, want: "level=ERROR"},
+		{name: "wrapped permission error is an error", err: fmt.Errorf("query: %w", &mysql.MySQLError{Number: 1044, Message: "Access denied"}), want: "level=ERROR"},
+		{name: "other error with the flag", asError: true, err: errors.New("scrape failed"), want: "level=ERROR"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			previous := *collectorFailuresAsError
+			*collectorFailuresAsError = tt.asError
+			t.Cleanup(func() {
+				*collectorFailuresAsError = previous
+			})
+
+			var logs bytes.Buffer
+			e := &Exporter{
+				logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+				dsn:    "exporter@tcp(127.0.0.1:3306)/",
+			}
+			e.logScraperError(PScrapeGlobalStatus{}, tt.err)
+
+			assert.Contains(t, logs.String(), tt.want+` msg="Error from scraper" scraper=global_status target=127.0.0.1:3306`)
+			assert.Contains(t, logs.String(), tt.err.Error())
 		})
 	}
 }

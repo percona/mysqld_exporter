@@ -14,15 +14,49 @@
 package collector
 
 import (
+	"context"
 	"database/sql"
+	"errors"
+	"log/slog"
 
 	"github.com/alecthomas/kingpin/v2"
+	"github.com/go-sql-driver/mysql"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
 var collectorFailuresAsError = kingpin.Flag(
 	"collector.failures.error",
-	"Log collector failures as errors (Debug by default)").Bool()
+	"Log collector failures as errors (Debug by default, except missing privileges)").Bool()
+
+// permissionErrors are the MySQL errors a missing grant produces. Unlike a feature this server
+// doesn't have (PMM-10049), they always mean the monitoring user needs fixing, so they are logged
+// as errors even without --collector.failures.error.
+var permissionErrors = map[uint16]struct{}{
+	1044: {}, // ER_DBACCESS_DENIED_ERROR
+	1045: {}, // ER_ACCESS_DENIED_ERROR
+	1142: {}, // ER_TABLEACCESS_DENIED_ERROR
+	1143: {}, // ER_COLUMNACCESS_DENIED_ERROR
+	1227: {}, // ER_SPECIFIC_ACCESS_DENIED_ERROR
+}
+
+func isPermissionError(err error) bool {
+	var mysqlErr *mysql.MySQLError
+	if !errors.As(err, &mysqlErr) {
+		return false
+	}
+	_, ok := permissionErrors[mysqlErr.Number]
+	return ok
+}
+
+// logScraperError logs a failed scrape at Debug, or at Error with --collector.failures.error or
+// when the error is a missing privilege.
+func (e *Exporter) logScraperError(scraper Scraper, err error) {
+	level := slog.LevelDebug
+	if *collectorFailuresAsError || isPermissionError(err) {
+		level = slog.LevelError
+	}
+	e.logger.Log(context.Background(), level, "Error from scraper", "scraper", scraper.Name(), "target", e.getTargetFromDsn(), "err", err)
+}
 
 // withPerconaScrapers adds the scrapers maintained by Percona to the upstream ones.
 func withPerconaScrapers(scrapers []Scraper) []Scraper {

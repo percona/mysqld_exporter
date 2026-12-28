@@ -251,11 +251,7 @@ func (e *Exporter) scrape(ctx context.Context, ch chan<- prometheus.Metric) floa
 			scrapeCtx, cancel := e.withQueryTimeoutContext(ctx)
 			defer cancel()
 			if err := scraper.Scrape(scrapeCtx, instance, ch, e.logger.With("scraper", scraper.Name())); err != nil {
-				if *collectorFailuresAsError {
-					e.logger.Error("Error from scraper", "scraper", scraper.Name(), "target", e.getTargetFromDsn(), "err", err)
-				} else {
-					e.logger.Debug("Error from scraper", "scraper", scraper.Name(), "target", e.getTargetFromDsn(), "err", err)
-				}
+				e.logScraperError(scraper, err)
 				collectorSuccess = 0.0
 			}
 			ch <- prometheus.MustNewConstMetric(mysqlScrapeCollectorSuccess, prometheus.GaugeValue, collectorSuccess, label)
