@@ -103,6 +103,9 @@ func (ScrapeInnodbCmp) Scrape(ctx context.Context, instance *instance, ch chan<-
 		ch <- prometheus.MustNewConstMetric(infoSchemaInnodbCmpUncompressOps, prometheus.CounterValue, uncompress_ops, page_size)
 		ch <- prometheus.MustNewConstMetric(infoSchemaInnodbCmpUncompressTime, prometheus.CounterValue, uncompress_time, page_size)
 	}
+	if err := informationSchemaInnodbCmpRows.Err(); err != nil {
+		return err
+	}
 
 	return nil
 }

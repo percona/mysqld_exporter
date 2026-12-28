@@ -97,6 +97,9 @@ func (ScrapeInnodbCmpMem) Scrape(ctx context.Context, instance *instance, ch cha
 		ch <- prometheus.MustNewConstMetric(infoSchemaInnodbCmpMemRelocationOps, prometheus.CounterValue, relocation_ops, page_size, buffer_pool)
 		ch <- prometheus.MustNewConstMetric(infoSchemaInnodbCmpMemRelocationTime, prometheus.CounterValue, (relocation_time / 1000), page_size, buffer_pool)
 	}
+	if err := informationSchemaInnodbCmpMemRows.Err(); err != nil {
+		return err
+	}
 	return nil
 }
 
